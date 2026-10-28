@@ -21,7 +21,8 @@ from src.infrastructure.notifications.TaskWatcher import TaskWatcher
 from src.interface.map_utils import (
     create_base_map, add_geojson_overlay, add_markers, render_map,
     render_map_display, gdf_to_geojson, extract_gadm_display_columns,
-    fetch_gadm_boundaries, create_points_feature_group,
+    fetch_gadm_boundaries, gadm_data_level, gadm_match_summary,
+    gadm_region_labels, resolve_gadm_regions, create_points_feature_group,
     add_pixel_grid_overlay,
 )
 from src.infrastructure.utils.grid_utils import generate_pixel_grid_geojson
@@ -219,7 +220,7 @@ def _gadm_preview(country, level, regions, tol):
     import geopandas as gpd
     gdf = fetch_gadm_boundaries(country, level)
     if regions:
-        gdf = gdf[gdf[f"NAME_{level}"].isin(regions)]
+        gdf = gdf[gdf[f"GID_{gadm_data_level(gdf)}"].isin(regions)]
     # Vanilla cast sidesteps the pygadm subclass bug
     gdf = GeometryService.simplify_shapes(gpd.GeoDataFrame(gdf, geometry='geometry'), tol)
     return gdf, gdf_to_geojson(gdf)
@@ -1058,12 +1059,17 @@ def render_gadm_input():
         st.error("pygadm is not installed. Run: pip install pygadm")
         return
     
-    # Country selection
+    # Area selection: pygadm matches a name at any admin level
     country = st.text_input(
-        "Country Name", 
-        placeholder="e.g., Italy, South Africa, Zambia", 
+        "Area Name (country, state, province…)",
+        placeholder="e.g., Italy, Kansas, Paris",
         key="gadm_country",
-        help="Enter the country name to load its boundaries"
+        help="Any GADM area name works, not only countries.\n\n"
+             "Example: **Kansas** + Level 2 loads all Kansas counties.\n\n"
+             "If a name exists at several levels, GADM picks the highest one "
+             "(e.g. **Georgia** is the country, not the US state).\n\n"
+             "If the chosen level is not below the area's own level "
+             "(e.g. **Kansas** + Level 0 or 1), you get the area itself as a single shape."
     )
     
     # Admin level for content
@@ -1116,7 +1122,7 @@ def render_gadm_input():
         elif country_changed or level_changed:
             # Inputs changed but user didn't click Load — clear stale data and prompt
             if st.session_state.get('gadm_gdf') is not None:
-                st.info("Country or admin level changed. Click **🔍 Load Boundary** to reload.")
+                st.info("Area or admin level changed. Click **🔍 Load Boundary** to reload.")
                 for key in ['gadm_gdf', 'gadm_country_loaded', 'gadm_level_loaded',
                             'gadm_selection', 'gadm_map_visible']:
                     st.session_state.pop(key, None)
@@ -1128,32 +1134,36 @@ def render_gadm_input():
             try:
                 # Show info
                 loaded_country = st.session_state.get('gadm_country_loaded', country)
-                st.success(f"✅ Loaded {len(gdf)} region(s) for {loaded_country}")
-                
+                st.success(f"✅ {gadm_match_summary(gdf)}")
+
                 # If we have subdivisions, let user select specific ones
                 loaded_level = st.session_state.get('gadm_level_loaded', 0)
                 regions = ()
-                if loaded_level > 0 and len(gdf) > 1:
-                    name_col = f"NAME_{loaded_level}"
-                    if name_col in gdf.columns:
-                        region_names = gdf[name_col].tolist()
-                        # Restored names missing from this boundary set would raise
-                        if "gadm_regions" in st.session_state:
-                            st.session_state.gadm_regions = [
-                                r for r in (st.session_state.gadm_regions or []) if r in region_names
-                            ]
-
-                        selected_regions = st.multiselect(
-                            f"Select specific regions (optional)",
-                            options=region_names,
-                            key="gadm_regions",
-                            help="Leave empty to use entire country"
+                data_level = gadm_data_level(gdf)
+                if data_level > 0 and len(gdf) > 1:
+                    gid_col = f"GID_{data_level}"
+                    labels = gadm_region_labels(gdf, data_level)
+                    # Old presets/history stored names; unknown values would raise
+                    if "gadm_regions" in st.session_state:
+                        resolved, ambiguous = resolve_gadm_regions(
+                            st.session_state.gadm_regions, gdf, data_level
                         )
-                        
-                        if selected_regions:
-                            gdf = gdf[gdf[name_col].isin(selected_regions)]
-                            regions = tuple(selected_regions)
-                            st.info(f"Selected {len(gdf)} region(s)")
+                        st.session_state.gadm_regions = resolved
+                        for name, count in ambiguous:
+                            st.warning(f"'{name}' matched {count} units, check the selection.")
+
+                    selected_regions = st.multiselect(
+                        f"Select specific regions (optional)",
+                        options=list(labels),
+                        format_func=labels.get,
+                        key="gadm_regions",
+                        help="Leave empty to use the entire area"
+                    )
+
+                    if selected_regions:
+                        gdf = gdf[gdf[gid_col].isin(selected_regions)]
+                        regions = tuple(selected_regions)
+                        st.info(f"Selected {len(gdf)} region(s)")
                 
                 # Display map
                 st.markdown("**Boundary Preview:**")
