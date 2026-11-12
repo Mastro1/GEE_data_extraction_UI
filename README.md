@@ -42,7 +42,7 @@ This tool is especially useful for:
   - **Point Coordinates**: Enter Lat/Lon coordinates directly.
   - **Google Maps Link**: Paste any Google Maps URL (full or short link) to extract coordinates automatically.
   - **File Upload**: Import Shapefiles (`.shp`), GeoJSON, or KML geometries.
-  - **Administrative Boundaries**: Country and province-level selection via **GADM** integration (`pygadm`).
+  - **Administrative Boundaries**: Pick any GADM area by name (country, state, province, city) and load its subdivisions. Via **GADM** integration (pygadm).
 - **Multiple Export Targets**: Export to **Google Drive** for large batch jobs or download results **locally** for quick samples.
 - **Extraction Presets**: Build a personal library of reusable extraction layouts. Open **Presets** in the sidebar to **Load**, **Save**, **Import**, or **Share** a setup. Teammates can exchange presets via JSON download or copy/paste — credentials and local shapefile paths are never included.
 - **Reproducibility & History**: Settings are persisted in `config/settings.toml`; full job history is tracked in `.cache/history.json` for instant parameter reloading. From Settings you can inspect cache size and clear all history or only entries older than a chosen age.
