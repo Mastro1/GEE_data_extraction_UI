@@ -633,6 +633,58 @@ def extract_gadm_display_columns(geojson_data, max_level=3):
     return display_cols
 
 
+def gadm_data_level(gdf):
+    """Admin level of the rows pygadm returned (may differ from the one requested)."""
+    return max(int(c[4:]) for c in gdf.columns if c.startswith('GID_') and c[4:].isdigit())
+
+
+def gadm_match_summary(gdf):
+    """Describe what a GADM name resolved to, e.g. 'Kansas, United States → 105 units at level 2'."""
+    level = gadm_data_level(gdf)
+    names = []
+    # Shared ancestors = the matched area (single-column access: pygadm subset bug)
+    for k in range(level + 1):
+        values = gdf[f"NAME_{k}"].unique()
+        if len(values) != 1:
+            break
+        names.append(str(values[0]))
+    area = ", ".join(reversed(names))
+    if len(gdf) == 1:
+        return f"{area} (level {level}) as a single area"
+    return f"{area} → {len(gdf)} units at level {level}"
+
+
+def gadm_region_labels(gdf, level):
+    """Map GID_{level} → display label; the parent name tells apart same-name units."""
+    gids = gdf[f"GID_{level}"].tolist()
+    names = gdf[f"NAME_{level}"].tolist()
+    if level < 2:  # parent is the country, already known
+        return dict(zip(gids, names))
+    parents = gdf[f"NAME_{level - 1}"].tolist()
+    return {g: f"{n} ({p})" for g, n, p in zip(gids, names, parents)}
+
+
+def resolve_gadm_regions(stored, gdf, level):
+    """Turn stored region values into GIDs; old presets/history stored plain names.
+
+    Returns (gids, ambiguous) where ambiguous lists (name, match_count) for names
+    that matched more than one unit (all matches are kept, as the old name filter did).
+    """
+    gids = gdf[f"GID_{level}"].tolist()
+    names = gdf[f"NAME_{level}"].tolist()
+    gid_set = set(gids)
+    out, ambiguous = [], []
+    for value in stored or []:
+        if value in gid_set:
+            out.append(value)
+            continue
+        matches = [g for g, n in zip(gids, names) if n == value]
+        if len(matches) > 1:
+            ambiguous.append((value, len(matches)))
+        out.extend(matches)
+    return list(dict.fromkeys(out)), ambiguous
+
+
 def fetch_gadm_boundaries(country, admin_level):
     """Fetch GADM boundaries via pygadm, with Streamlit caching.
 
