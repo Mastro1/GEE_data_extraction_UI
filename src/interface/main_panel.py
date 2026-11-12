@@ -855,9 +855,13 @@ def render_point_input(loaded_settings: dict):
         _clng = clicked.get('lng', clicked.get('lon', clicked.get('x')))
         if _clat is not None and _clng is not None:
             new_point = {'lat': round(float(_clat), 6), 'lon': round(float(_clng), 6)}
-            if new_point not in st.session_state.selected_points:
-                st.session_state.selected_points.append(new_point)
-                st.rerun()
+            # st_folium re-sends the last click on every rerun: handle each click once,
+            # otherwise a deleted click-added point comes back
+            if new_point != st.session_state.get('_last_handled_click'):
+                st.session_state._last_handled_click = new_point
+                if new_point not in st.session_state.selected_points:
+                    st.session_state.selected_points.append(new_point)
+                    st.rerun()
     
     # Display selected points with delete option
     if st.session_state.selected_points:
